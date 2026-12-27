@@ -1,0 +1,42 @@
+<header>
+  <div class="brand">♠ RIVER CLUB</div>
+  <h1>本地多人测试</h1>
+  <button id="panelHome">← 首页</button>
+</header>
+<main>
+  <section class="toolbar">
+    <div id="counts" role="group" aria-label="测试人数"></div>
+    <button id="create" class="gold">一键建房并开局</button>
+    <button id="hide" hidden>隐藏底牌</button>
+    <button id="close" hidden>解散测试房</button>
+  </section>
+  <section class="strip">
+    <span id="room"></span><strong id="status" role="status"></strong
+    ><button id="next" class="gold" hidden>下一局 →</button>
+  </section>
+  <div id="grid"></div>
+  <details id="history" hidden>
+    <summary>本局记录</summary>
+    <ol></ol>
+  </details>
+</main>
+<dialog>
+  <form>
+    <h2></h2>
+    <input
+      id="amount"
+      type="number"
+      required
+      step="1"
+      aria-label="下注总额"
+    /><input id="range" type="range" aria-label="调整下注总额" />
+    <div class="row">
+      <button id="min" type="button">最小</button
+      ><button id="max" type="button">全下</button>
+    </div>
+    <div class="row">
+      <button type="button" id="cancel">取消</button
+      ><button class="gold">确认下注</button>
+    </div>
+  </form>
+</dialog>

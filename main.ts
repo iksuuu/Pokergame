@@ -1,5 +1,9 @@
+import gameView from "./game-view.html?raw";
+import lobby from "./lobby.html?raw";
+import { mountPanel } from "./panel";
 import { celebrate, clearVictory, victoryHands } from "./victory";
 import "./style.css";
+import "./lobby.css";
 import { io, Socket } from "socket.io-client";
 import { table, seats, betPosition } from "./table";
 import { icons, card, avatar } from "./art";
@@ -7,6 +11,9 @@ import { act, bot, limits, next, deal, stage } from "./services/gameEngine";
 import { evaluateHand } from "./services/pokerLogic";
 import { INITIAL_CHIPS } from "./constants";
 import type { Game, Move } from "./types";
+document.body.insertAdjacentHTML("afterbegin", gameView + lobby);
+const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+let screen: "home" | "game" | "panel" = "home";
 const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
 const dialog = $("dialog") as HTMLDialogElement;
 import { feedback, safe, animateAction } from "./feedback";
@@ -14,7 +21,7 @@ let lastEvent = "",
   previous = "";
 const num = (n: number) => n.toLocaleString("en-US");
 const pos = (x: number, y: number) => 'style="left:' + x + "%;top:" + y + '%"';
-const draw = table($("#table"));
+let draw: ReturnType<typeof table> | undefined;
 let showAll = localStorage.showAllCards === "yes";
 let lastHand = 0,
   shown = 0;
@@ -55,7 +62,41 @@ function click() {
   o.start();
   o.stop(audio.currentTime + 0.07);
 }
+function viewScreen(next: typeof screen) {
+  screen = next;
+  document.body.dataset.page = next;
+  document.title =
+    next === "panel" ? "多人测试 · River Club" : "River Club · 德州扑克";
+}
+function home() {
+  clearTimeout(botTimer);
+  clearVictory();
+  waiting = false;
+  dialog.close();
+  socket?.removeAllListeners();
+  socket?.disconnect();
+  socket = undefined;
+  code = "";
+  offline = "";
+  lastHand = 0;
+  lastEvent = "";
+  history.replaceState(null, "", "/");
+  viewScreen("home");
+}
+function requestHome() {
+  if (code && !confirm("离开会解散当前好友房，确定返回首页吗？")) return;
+  if (code) socket?.emit("leave");
+  home();
+}
+function panel() {
+  if (!local || code) return;
+  home();
+  if (!$("#panelView").shadowRoot) mountPanel($("#panelView"), home);
+  viewScreen("panel");
+}
 function practice() {
+  viewScreen("game");
+  lastHand = 0;
   socket?.disconnect();
   socket = undefined;
   code = "";
@@ -82,6 +123,7 @@ function move(m: Move) {
   }
 }
 function render() {
+  if (screen !== "game" || waiting) return;
   clearTimeout(botTimer);
   $(".mode").textContent = code
     ? "房间 " + code
@@ -93,6 +135,7 @@ function render() {
     mine = g.turn === id,
     mobile = $("#table").clientWidth < 680;
   const layout = seats(g.players.length, mobile);
+  draw ??= table($("#table"));
   draw(g, id);
   const fresh = g.hand !== lastHand;
   if (fresh) shown = 0;
@@ -379,7 +422,20 @@ $("#settings").onclick = () => {
       (socket ? "退出好友房" : "重新开始练习") +
       "</button>",
   );
-  $("#restart").onclick = leave;
+  if (local && !code) {
+    const test = document.createElement("button");
+    test.className = "wide";
+    test.textContent = "本地多人测试 · 2–6 人";
+    test.onclick = panel;
+    dialog.append(test);
+  }
+  $("#restart").onclick = () => {
+    if (code) requestHome();
+    else {
+      home();
+      practice();
+    }
+  };
 };
 $("#sound").innerHTML = muted ? icons.mute : icons.sound;
 $("#sound").onclick = () => {
@@ -389,12 +445,10 @@ $("#sound").onclick = () => {
   notice(muted ? "音效已关闭" : "音效已开启");
 };
 function leave() {
-  socket?.emit("leave");
-  dialog.close();
-  history.replaceState(null, "", location.pathname);
-  practice();
+  if (code) socket?.emit("leave");
+  home();
 }
-function friends(invite = "") {
+function friends() {
   if (code) {
     modal(
       "好友房 · " + code,
@@ -420,17 +474,22 @@ function friends(invite = "") {
       }
     };
     if (waiting && !id) $("#start").onclick = () => socket?.emit("start");
-    $("#leave").onclick = leave;
+    $("#leave").onclick = requestHome;
     return;
   }
   modal(
     "好友房",
     '<p>2–6 人 · 输入昵称后创建或加入房间</p><input id="name" maxlength="12" placeholder="昵称" value="' +
       safe(nickname === "我" ? "" : nickname) +
-      '"><button class="wide gold" id="create">创建房间</button><input id="code" maxlength="6" inputmode="numeric" placeholder="六位房间号" value="' +
-      safe(invite) +
-      '"><button class="wide" id="join">加入房间</button><p id="error"></p>',
+      '"><button class="wide gold" id="create">创建房间</button><input id="code" maxlength="6" inputmode="numeric" placeholder="六位房间号"><button class="wide" id="join">加入房间</button><p id="error"></p>',
   );
+  if (local) {
+    const test = document.createElement("button");
+    test.className = "wide";
+    test.textContent = "本地多人测试 · 一人控制 2–6 个座位";
+    test.onclick = panel;
+    dialog.append(test);
+  }
   $("#create").onclick = () => connect("");
   $("#join").onclick = () => {
     const v = ($("#code") as HTMLInputElement).value;
@@ -485,6 +544,7 @@ function connect(target: string) {
       return;
     }
     dialog.close();
+    viewScreen("game");
     g = r.game;
     click();
     render();
@@ -494,6 +554,8 @@ dialog.oncancel = (e) => {
   if (waiting) e.preventDefault();
 };
 dialog.onclose = () => {
+  if (!code && !dialog.open && location.search.includes("room="))
+    history.replaceState(null, "", "/");
   if (waiting && !dialog.open) friends();
   else if (!code && !dialog.open && socket) {
     socket.disconnect();
@@ -501,7 +563,18 @@ dialog.onclose = () => {
   }
 };
 $("#friends").onclick = () => friends();
-practice();
+$("#homeButton").onclick = requestHome;
+$("#solo").onclick = practice;
+$("#multi").onclick = () => friends();
+$("#testPanel").hidden = !local;
+$("#testPanel").onclick = panel;
+viewScreen("home");
+const route = new URLSearchParams(location.search);
+if (location.pathname === "/panel.html" && local) {
+  panel();
+  history.replaceState(null, "", "/panel.html");
+}
+if (["ace", "raise"].includes(route.get("demo") || "")) practice();
 if (location.search === "?demo=raise") {
   g = deal(
     g.players.map((p) => ({ name: p.name, chips: INITIAL_CHIPS })),
@@ -542,8 +615,24 @@ if (location.search === "?demo=ace") {
 new ResizeObserver(() => {
   if (!waiting) render();
 }).observe($("#table"));
-const invite = new URLSearchParams(location.search).get("room");
-if (invite) {
-  friends(invite);
-  if (sessionStorage.getItem("seat" + invite)) connect(invite);
+const invite = route.get("room");
+if (invite !== null) {
+  if (!/^\d{6}$/.test(invite)) {
+    modal("邀请链接无效", "<p>请向房主索取包含六位房间号的邀请链接。</p>");
+  } else {
+    modal(
+      "加入好友房 · " + invite,
+      '<form id="invitation"><label for="name">你的昵称</label>' +
+        '<input id="name" maxlength="12" placeholder="昵称" value="' +
+        safe(nickname === "我" ? "" : nickname) +
+        '">' +
+        '<button class="wide gold" type="submit" id="join">加入房间</button><p id="error" role="status"></p></form>',
+    );
+    $("#invitation").onsubmit = (e) => {
+      e.preventDefault();
+      if (!socket) connect(invite);
+    };
+    if (sessionStorage.getItem("seat" + invite)) connect(invite);
+    else ($("#name") as HTMLInputElement).select();
+  }
 }

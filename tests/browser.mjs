@@ -51,7 +51,16 @@ try {
   await a.click("#create");
   await a.waitForURL(/room=/);
   await b.goto(a.url());
+  await b.waitForSelector("#invitation");
+  assert.equal(await b.locator("#create, #code").count(), 0);
+  assert.ok(
+    (await b.locator("dialog h2").innerText()).includes(
+      new URL(a.url()).searchParams.get("room"),
+    ),
+  );
+  await b.fill("#name", "访客");
   await b.click("#join");
+  await a.getByText(/访客/).first().waitFor();
   await a.click("#start");
   await a.click("#raise");
   await a.fill("#amount", "80");

@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 export default defineConfig({
+  build: { rollupOptions: { input: ["index.html", "panel.html"] } },
   server: {
     port: 3000,
     proxy: { "/socket.io": { target: "http://127.0.0.1:3001", ws: true } },
