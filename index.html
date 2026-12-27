@@ -1,32 +1,28 @@
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Gemini Poker Club</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Playfair+Display:wght@700&display=swap"
-    rel="stylesheet">
-  <style>
-    body {
-      font-family: 'Inter', sans-serif;
-      background-color: #0a0a0a;
-      color: #e5e5e5;
-      margin: 0;
-      overflow: hidden;
-    }
-
-    .poker-felt {
-      background: radial-gradient(circle, #1a4a1a 0%, #0d2b0d 100%);
-    }
-  </style>
-</head>
-
-<body>
-  <div id="root"></div>
-  <script type="module" src="/index.tsx"></script>
-</body>
-
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>River Club · 德州扑克</title>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><b>♠</b> RIVER CLUB</div>
+      <span class="mode">单人练习</span>
+      <nav>
+        <button id="friends">好友房</button
+        ><button id="history" title="牌局记录"></button
+        ><button id="sound" title="音效"></button
+        ><button id="settings" title="设置"></button>
+      </nav>
+    </header>
+    <button id="feed" aria-label="查看行动记录" aria-live="polite"></button>
+    <main>
+      <div id="table"><div id="overlay"></div></div>
+    </main>
+    <footer></footer>
+    <dialog></dialog>
+    <div id="notice"></div>
+    <script type="module" src="/main.ts"></script>
+  </body>
 </html>

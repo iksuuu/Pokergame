@@ -1,291 +1,211 @@
+import type { Game, Seat, Player, Move } from "../types";
+import { createDeck, evaluateHand } from "./pokerLogic";
+import {
+  BIG_BLIND as BB,
+  SMALL_BLIND as SB,
+  INITIAL_CHIPS,
+} from "../constants";
 
-import { GameState, Player, Card, GameStage, HandResult } from '../types';
-import { INITIAL_CHIPS, SMALL_BLIND, BIG_BLIND } from '../constants';
-import { createDeck, evaluateHand } from './pokerLogic';
-
-export const createNewGameState = (
-    players: Player[],
-    dealerIndex: number,
-    roomCode: string,
-    handCounter: number = 1,
-    existingHistory: any[] = []
-): GameState => {
-    const playerCount = players.length;
-    // Determine roles based on dealer position - 2 player rules vs 3+ player rules
-    const nextSBIndex = playerCount === 2 ? dealerIndex : (dealerIndex + 1) % playerCount;
-    const nextBBIndex = playerCount === 2 ? (dealerIndex + 1) % playerCount : (dealerIndex + 2) % playerCount;
-    const firstActorIndex = playerCount === 2 ? nextSBIndex : (nextBBIndex + 1) % playerCount;
-
-    // Reset player state for new hand
-    const activePlayers = players.map((p, i) => ({
-        ...p,
-        bet: 0,
-        cards: [] as Card[],
-        isFolded: false,
-        isAllIn: false,
-        hasActed: false,
-        isDealer: i === dealerIndex,
-        isSmallBlind: i === nextSBIndex,
-        isBigBlind: i === nextBBIndex,
-        lastAction: undefined
-    }));
-
-    // Create and deal deck
-    const deck = createDeck();
-    activePlayers.forEach(p => {
-        // In a real server implementation, we might hide other players' cards, 
-        // but for shared logic state calculation we deal them all.
-        p.cards = [deck.pop()!, deck.pop()!];
-    });
-
-    // Post blinds
-    let pot = 0;
-    // Small Blind
-    if (activePlayers[nextSBIndex].chips > SMALL_BLIND) {
-        activePlayers[nextSBIndex].chips -= SMALL_BLIND;
-        activePlayers[nextSBIndex].bet = SMALL_BLIND;
-        pot += SMALL_BLIND;
-    } else {
-        // All-in case for SB (simplified)
-        const amount = activePlayers[nextSBIndex].chips;
-        activePlayers[nextSBIndex].chips = 0;
-        activePlayers[nextSBIndex].bet = amount;
-        activePlayers[nextSBIndex].isAllIn = true;
-        pot += amount;
-    }
-
-    // Big Blind
-    if (activePlayers[nextBBIndex].chips > BIG_BLIND) {
-        activePlayers[nextBBIndex].chips -= BIG_BLIND;
-        activePlayers[nextBBIndex].bet = BIG_BLIND;
-        pot += BIG_BLIND;
-    } else {
-        const amount = activePlayers[nextBBIndex].chips;
-        activePlayers[nextBBIndex].chips = 0;
-        activePlayers[nextBBIndex].bet = amount;
-        activePlayers[nextBBIndex].isAllIn = true;
-        pot += amount;
-    }
-
-    return {
-        roomCode,
-        stage: 'PREFLOP',
-        pot,
-        communityCards: [],
-        players: activePlayers,
-        currentPlayerIndex: firstActorIndex,
-        dealerIndex: dealerIndex,
-        deck,
-        minBet: BIG_BLIND,
-        currentBet: BIG_BLIND,
-        lastRaiseAmount: BIG_BLIND,
-        handHistory: existingHistory,
-        handCounter: handCounter
-    };
-};
-
-export interface ActionResult {
-    newState: GameState;
-    winners?: { player: Player, hand: HandResult }[];
+export const stage = (g: Game) =>
+  g.done ? "结算" : ["翻牌前", "", "", "翻牌", "转牌", "河牌"][g.board.length];
+export function deal(seats: Seat[], dealer: number, hand = 1) {
+  const deck = createDeck();
+  const players: Player[] = seats.map(({ name, chips }) => ({
+    name,
+    chips: chips || INITIAL_CHIPS,
+    bet: 0,
+    total: 0,
+    cards: [deck.pop()!, deck.pop()!],
+    folded: false,
+    acted: false,
+    status: "",
+    won: 0,
+    returned: 0,
+  }));
+  const g: Game = {
+    players,
+    deck,
+    board: [],
+    dealer,
+    hand,
+    pot: 0,
+    price: BB,
+    raise: BB,
+    turn: -1,
+    done: false,
+    log: [],
+    actions: [],
+  };
+  const small = (dealer + (players.length === 2 ? 0 : 1)) % players.length,
+    big = (small + 1) % players.length;
+  pay(g, players[small], SB, "小盲");
+  pay(g, players[big], BB, "大盲");
+  advance(g, big);
+  return g;
 }
-
-export const processAction = (
-    gameState: GameState,
-    action: 'FOLD' | 'CHECK' | 'CALL' | 'RAISE',
-    amount: number = 0
-): ActionResult => {
-    if (gameState.stage === 'SHOWDOWN') return { newState: gameState };
-
-    const updatedPlayers = [...gameState.players];
-    const currentPlayer = updatedPlayers[gameState.currentPlayerIndex];
-    let betInThisAction = 0;
-
-    // 1. Process Player Move
-    if (action === 'CALL') {
-        const callAmount = gameState.currentBet - currentPlayer.bet;
-        betInThisAction = Math.min(currentPlayer.chips, callAmount);
-        currentPlayer.chips -= betInThisAction;
-        currentPlayer.bet += betInThisAction;
-        currentPlayer.lastAction = '跟注';
-        if (callAmount >= currentPlayer.chips && callAmount > 0) currentPlayer.isAllIn = true;
-    } else if (action === 'FOLD') {
-        currentPlayer.isFolded = true;
-        currentPlayer.lastAction = '弃牌';
-    } else if (action === 'CHECK') {
-        currentPlayer.lastAction = '过牌';
-    } else if (action === 'RAISE') {
-        betInThisAction = amount - currentPlayer.bet;
-        // Validation should happen before calling this, but safe enforcement:
-        if (currentPlayer.chips >= betInThisAction) {
-            currentPlayer.chips -= betInThisAction;
-            currentPlayer.bet = amount;
-            currentPlayer.lastAction = `加注至 $${amount}`;
-        } else {
-            // Fallback to all-in if calculation error (shouldn't happen with valid input)
-            betInThisAction = currentPlayer.chips;
-            currentPlayer.chips = 0;
-            currentPlayer.bet += betInThisAction;
-            currentPlayer.isAllIn = true;
-            currentPlayer.lastAction = 'All-in';
-        }
+export function next(g: Game) {
+  return deal(g.players, (g.dealer + 1) % g.players.length, g.hand + 1);
+}
+function pay(g: Game, p: Player, n: number, label: string) {
+  const amount = Math.min(n, p.chips);
+  p.chips -= amount;
+  p.bet += amount;
+  p.total += amount;
+  g.pot += amount;
+  const aggressive = label === "加注" || label === "下注";
+  const text =
+    (p.chips ? "" : "全下 · ") +
+    label +
+    (label === "加注" ? "至 " + p.bet : amount ? " " + amount : "");
+  p.status = text;
+  g.actions.push({
+    seat: g.players.indexOf(p),
+    street: stage(g),
+    text,
+    aggressive,
+    amount,
+  });
+  g.log.push(p.name + " · " + text);
+}
+export function limits(g: Game, p: Player) {
+  const max = p.bet + p.chips;
+  return {
+    call: Math.min(p.chips, g.price - p.bet),
+    min: Math.min(max, g.price + g.raise),
+    max,
+    canRaise:
+      max > g.price &&
+      (!p.acted || g.price - p.bet >= g.raise) &&
+      g.players.some((q) => q !== p && !q.folded && q.chips > 0),
+  };
+}
+export function act(g: Game, m: Move) {
+  if (g.done) return false;
+  const p = g.players[g.turn],
+    { min, max, canRaise } = limits(g, p);
+  if (m === "fold") {
+    p.folded = true;
+    pay(g, p, 0, "弃牌");
+  } else if (m === "call")
+    pay(g, p, g.price - p.bet, p.bet === g.price ? "过牌" : "跟注");
+  else if (Number.isSafeInteger(m) && canRaise && m >= min && m <= max) {
+    const delta = m - g.price;
+    pay(g, p, m - p.bet, g.price ? "加注" : "下注");
+    g.raise = Math.max(g.raise, delta);
+    g.price = m;
+  } else return false;
+  p.acted = true;
+  advance(g, g.turn);
+  return true;
+}
+function advance(g: Game, from: number) {
+  const live = g.players.filter((p) => !p.folded);
+  if (live.length === 1) return settle(g);
+  const able = live.filter((p) => p.chips);
+  if (able.length < 2) g.price = Math.max(...live.map((p) => p.bet));
+  for (let i = 1; i <= g.players.length; i++) {
+    const j = (from + i) % g.players.length,
+      p = g.players[j];
+    if (
+      !p.folded &&
+      p.chips &&
+      (p.bet < g.price || (!p.acted && able.length > 1))
+    ) {
+      g.turn = j;
+      return;
     }
-
-    currentPlayer.hasActed = true;
-    const nextPot = gameState.pot + betInThisAction;
-
-    // Update Global Bet State
-    let nextCurrentBet = action === 'RAISE' ? amount : gameState.currentBet;
-    let nextLastRaise = action === 'RAISE' ? (amount - gameState.currentBet) : gameState.lastRaiseAmount;
-
-    // Reset other players' "hasActed" if raised
-    if (action === 'RAISE') {
-        updatedPlayers.forEach((p, idx) => {
-            if (idx !== gameState.currentPlayerIndex && !p.isFolded && !p.isAllIn) {
-                p.hasActed = false;
-            }
-        });
+  }
+  if (g.board.length === 5) return settle(g);
+  g.board.push(...g.deck.splice(0, g.board.length ? 1 : 3));
+  g.price = 0;
+  g.raise = BB;
+  for (const p of live) {
+    p.acted = false;
+    p.bet = 0;
+    p.status = p.chips ? "" : "全下";
+  }
+  g.log.push("— " + stage(g) + " —");
+  advance(g, g.dealer);
+}
+export function settle(g: Game) {
+  g.done = true;
+  g.turn = -1;
+  const order = g.players
+    .slice(g.dealer + 1)
+    .concat(g.players.slice(0, g.dealer + 1));
+  const live = order.filter((p) => !p.folded);
+  const hands = live.map((p) => ({
+    p,
+    hand:
+      live.length === 1
+        ? { score: 0, label: "其他玩家弃牌" }
+        : evaluateHand(p.cards, g.board),
+  }));
+  let prev = 0;
+  for (const cap of [...new Set(order.map((p) => p.total))].sort(
+    (a, b) => a - b,
+  )) {
+    const paid = order.filter((p) => p.total >= cap);
+    const pool = paid.length * (cap - prev);
+    prev = cap;
+    if (!pool) continue;
+    const eligible = hands.filter((h) => h.p.total >= cap);
+    const best = Math.max(...eligible.map((h) => h.hand.score));
+    const winners = eligible.filter((h) => h.hand.score === best);
+    if (!winners.length || paid.length === 1) {
+      paid.forEach((p) => {
+        const refund = pool / paid.length;
+        p.chips += refund;
+        p.returned += refund;
+        g.log.push(p.name + " · 退回未跟注筹码 " + refund);
+      });
+      continue;
     }
-
-    // 2. Find Next Player
-    let nextIndex = (gameState.currentPlayerIndex + 1) % updatedPlayers.length;
-    const activeCount = updatedPlayers.filter(p => !p.isFolded).length;
-
-    // Find next non-folded player
-    // Safety break to prevent infinite loop if everyone folded (handled by win check below)
-    while (updatedPlayers[nextIndex].isFolded && activeCount > 1) {
-        nextIndex = (nextIndex + 1) % updatedPlayers.length;
-    }
-
-    // 3. Application State Logic (Round Transition / Win)
-    const nonFolded = updatedPlayers.filter(p => !p.isFolded);
-
-    // Check Instant Win (Everyone else folded)
-    if (nonFolded.length === 1) {
-        const winner = nonFolded[0];
-        winner.chips += nextPot;
-        winner.lastAction = '赢家!';
-
-        // Create Result
-        const finalState: GameState = {
-            ...gameState,
-            players: updatedPlayers,
-            currentPlayerIndex: -1, // No one acting
-            pot: 0,
-            stage: 'SHOWDOWN',
-            currentBet: nextCurrentBet,
-            lastRaiseAmount: nextLastRaise
-        };
-
-        // Construct dummy hand result for consistent return type
-        const winners = [{
-            player: winner,
-            hand: { score: 0, label: '对手弃牌', handName: 'Win', winningCards: [] }
-        }];
-
-        return { newState: finalState, winners };
-    }
-
-    // Check Round Completion
-    // Everyone active (not folded, not all-in) must have acted and matched the bet
-    // Note: All-in players don't need to act again but are part of the detailed Pot logic (simplified here)
-    const activeBettingPlayers = updatedPlayers.filter(p => !p.isFolded && !p.isAllIn);
-    const everyoneMatched = activeBettingPlayers.every(p => p.bet === nextCurrentBet);
-    const everyoneActed = activeBettingPlayers.every(p => p.hasActed);
-
-    // Special case: if everyone is all-in or folded except maybe one person, and they matched, proceed.
-    const allInPlayers = updatedPlayers.filter(p => !p.isFolded && p.isAllIn);
-    const isAllInScenario = activeBettingPlayers.length <= 1 && everyoneMatched && everyoneActed; // One person matching all-ins
-
-    if ((everyoneMatched && everyoneActed) || (activeBettingPlayers.length === 0 && allInPlayers.length > 0)) {
-        // Move to next stage
-        let nextStage: GameStage = gameState.stage;
-        let nextCommunity = [...gameState.communityCards];
-        let nextDeck = [...gameState.deck];
-
-        if (nextStage === 'PREFLOP') {
-            nextStage = 'FLOP';
-            nextCommunity.push(nextDeck.pop()!, nextDeck.pop()!, nextDeck.pop()!);
-        } else if (nextStage === 'FLOP') {
-            nextStage = 'TURN';
-            nextCommunity.push(nextDeck.pop()!);
-        } else if (nextStage === 'TURN') {
-            nextStage = 'RIVER';
-            nextCommunity.push(nextDeck.pop()!);
-        } else if (nextStage === 'RIVER') {
-            nextStage = 'SHOWDOWN';
-        }
-
-        // Reset bets for next round
-        updatedPlayers.forEach(p => {
-            p.bet = 0;
-            p.hasActed = false;
-            p.lastAction = undefined;
-        });
-        nextCurrentBet = 0;
-        nextLastRaise = BIG_BLIND; // Reset min raise
-
-        // Reset Start Player (Dealer + 1)
-        nextIndex = (gameState.dealerIndex + 1) % updatedPlayers.length;
-        while (updatedPlayers[nextIndex].isFolded) {
-            nextIndex = (nextIndex + 1) % updatedPlayers.length;
-        }
-
-        const nextStateBase: GameState = {
-            ...gameState,
-            players: updatedPlayers,
-            currentPlayerIndex: nextIndex,
-            pot: nextPot,
-            stage: nextStage,
-            communityCards: nextCommunity,
-            deck: nextDeck,
-            currentBet: nextCurrentBet,
-            lastRaiseAmount: nextLastRaise
-        };
-
-        if (nextStage === 'SHOWDOWN') {
-            return settleGameLogic(nextStateBase);
-        }
-
-        return { newState: nextStateBase };
-    }
-
-    // Continue current round
-    return {
-        newState: {
-            ...gameState,
-            players: updatedPlayers,
-            currentPlayerIndex: nextIndex,
-            pot: nextPot,
-            currentBet: nextCurrentBet,
-            lastRaiseAmount: nextLastRaise
-        }
-    };
-};
-
-export const settleGameLogic = (state: GameState): ActionResult => {
-    const activePlayers = state.players.filter(p => !p.isFolded);
-    const results = activePlayers.map(p => ({
-        player: p,
-        hand: evaluateHand(p.cards, state.communityCards)
-    }));
-
-    const maxScore = Math.max(...results.map(r => r.hand.score));
-    const currentWinners = results.filter(r => r.hand.score === maxScore);
-
-    const winAmount = Math.floor(state.pot / currentWinners.length);
-    const updatedPlayers = state.players.map(p => {
-        const winner = currentWinners.find(w => w.player.id === p.id);
-        if (winner) return { ...p, chips: p.chips + winAmount, lastAction: '赢家!' };
-        return p;
+    winners.forEach(({ p, hand }, i) => {
+      const share =
+        Math.floor(pool / winners.length) + Number(i < pool % winners.length);
+      p.chips += share;
+      p.won += share;
+      p.status = hand.label;
     });
-
-    return {
-        newState: {
-            ...state,
-            players: updatedPlayers,
-            pot: 0,
-            stage: 'SHOWDOWN'
-        },
-        winners: currentWinners
-    };
-};
+  }
+  for (const p of order) {
+    p.bet = 0;
+    if (p.won) g.log.push(p.name + " · " + p.status + " · 分得底池 " + p.won);
+  }
+}
+export function view(g: Game, id: number): Game {
+  const reveal = g.done && g.players.filter((p) => !p.folded).length > 1;
+  return {
+    ...g,
+    deck: [],
+    players: g.players.map((p, i) => ({
+      ...p,
+      cards: i === id || (reveal && !p.folded) ? p.cards : [],
+    })),
+  };
+}
+export function bot(g: Game): Move {
+  const p = g.players[g.turn],
+    { call, min, canRaise } = limits(g, p);
+  const [a, b] = p.cards;
+  const strength = g.board.length
+    ? Math.floor(evaluateHand(p.cards, g.board).score / 1e6)
+    : a.rank === b.rank
+      ? 3
+      : [a, b].some((c) => "AKQJ".includes(c.rank))
+        ? 2
+        : 1;
+  if (canRaise && g.price <= BB * 3 && Math.random() < 0.045 * strength)
+    return min;
+  if (
+    call &&
+    Math.random() <
+      Math.min(
+        0.87,
+        0.15 + (call / g.pot) * 1.6 + (call > 100 ? 0.28 : 0) - strength * 0.11,
+      )
+  )
+    return "fold";
+  return "call";
+}

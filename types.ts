@@ -1,6 +1,6 @@
-
-export type Suit = 'hearts' | 'diamonds' | 'clubs' | 'spades';
-export type Rank = '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A';
+export type Suit = "hearts" | "diamonds" | "clubs" | "spades";
+export type Rank =
+  "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | "Q" | "K" | "A";
 
 export interface Card {
   suit: Suit;
@@ -14,46 +14,35 @@ export interface HandResult {
   winningCards: Card[];
 }
 
-// Ensure 'SHOWDOWN' is included in the union to avoid type mismatch in the game logic.
-export type GameStage = 'LOBBY' | 'PREFLOP' | 'FLOP' | 'TURN' | 'RIVER' | 'SHOWDOWN';
-
-export interface GameLogEntry {
-  handNumber: number;
-  content: string;
-  timestamp: number;
-}
-
-export interface Player {
-  id: string;
-  name: string;
-  chips: number;
+export type Seat = { name: string; chips: number };
+export type Player = Seat & {
   bet: number;
+  total: number;
   cards: Card[];
-  isFolded: boolean;
-  isAllIn: boolean;
-  isDealer: boolean;
-  isSmallBlind: boolean;
-  isBigBlind: boolean;
-  hasActed: boolean;
-  lastAction?: string;
-  isNpc?: boolean;
-  isHost?: boolean; // 房主，负责逻辑计算
-  isOnline?: boolean; // 玩家在线状态
-  offlineSince?: number; // 离线开始时间戳
-}
-
-export interface GameState {
-  roomCode: string;
-  stage: GameStage;
-  pot: number;
-  communityCards: Card[];
+  folded: boolean;
+  acted: boolean;
+  status: string;
+  won: number;
+  returned: number;
+};
+export type Game = {
   players: Player[];
-  currentPlayerIndex: number;
-  dealerIndex: number;
   deck: Card[];
-  minBet: number;
-  currentBet: number;
-  lastRaiseAmount: number; // 记录上一次加注的额度，用于计算最小加注
-  handHistory: GameLogEntry[];
-  handCounter: number;
-}
+  board: Card[];
+  pot: number;
+  dealer: number;
+  turn: number;
+  price: number;
+  raise: number;
+  hand: number;
+  log: string[];
+  actions: {
+    seat: number;
+    street: string;
+    text: string;
+    aggressive: boolean;
+    amount: number;
+  }[];
+  done: boolean;
+};
+export type Move = "fold" | "call" | number;

@@ -1,80 +1,111 @@
-
-import express from 'express';
-import http from 'http';
-import { Server } from 'socket.io';
-import cors from 'cors';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { RoomManager } from './roomManager.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
+import express from "express";
+import { createServer } from "node:http";
+import { randomInt, randomUUID } from "node:crypto";
+import { Server, Socket } from "socket.io";
+import { act, deal, next, view } from "../services/gameEngine";
+import { INITIAL_CHIPS } from "../constants";
+import type { Game } from "../types";
 const app = express();
-app.use(cors());
-
-// Health check for Cloud Run
-app.get('/health', (req, res) => {
-    res.status(200).send('OK');
-});
-
-// Serve static files from the frontend build
-const distPath = path.join(process.cwd(), 'dist');
-app.use(express.static(distPath));
-
-const server = http.createServer(app);
-const io = new Server(server, {
-    cors: {
-        origin: "*", // Adjust for production
-        methods: ["GET", "POST"]
+app.get("/health", (_, res) => res.send("OK"));
+app.use(express.static("dist"));
+const http = createServer(app),
+  io = new Server(http);
+type Member = { name: string; token: string; s?: Socket };
+type Room = {
+  code: string;
+  members: Member[];
+  game?: Game;
+  timer?: NodeJS.Timeout;
+};
+const rooms = new Map<string, Room>();
+function update(r: Room) {
+  const names = r.members.map((m) => m.name);
+  const offline = r.members.find((m) => !m.s)?.name;
+  r.members.forEach((m, id) =>
+    m.s?.emit("room", {
+      code: r.code,
+      names,
+      id,
+      token: m.token,
+      offline,
+      game: r.game && view(r.game, id),
+    }),
+  );
+}
+function close(r: Room) {
+  clearTimeout(r.timer);
+  rooms.delete(r.code);
+  r.members.forEach((m) => m.s?.emit("closed", "有玩家离开，房间已关闭"));
+}
+io.on("connection", (s) => {
+  let room: Room | undefined;
+  s.on("enter", (data) => {
+    if (room || typeof data?.name !== "string") return;
+    const name = data.name.trim().slice(0, 12) || "玩家";
+    let code = String(data.code || "");
+    if (!code) {
+      do {
+        code = String(randomInt(100000, 1000000));
+      } while (rooms.has(code));
+      rooms.set(code, { code, members: [] });
     }
+    const r = rooms.get(code);
+    if (!r) return s.emit("closed", "房间不存在");
+    const old = r.members.find((m) => !m.s && m.token === data.token);
+    if (old) old.s = s;
+    else if (r.game || r.members.length >= 6)
+      return s.emit("closed", "牌局已开始或房间已满");
+    else {
+      let unique = name;
+      for (let n = 2; r.members.some((m) => m.name === unique); n++)
+        unique = name + " " + n;
+      r.members.push({ s, name: unique, token: randomUUID() });
+    }
+    room = r;
+    if (r.members.every((m) => m.s)) clearTimeout(r.timer);
+    update(r);
+  });
+  s.on("start", () => {
+    if (
+      !room ||
+      room.members[0].s !== s ||
+      room.members.length < 2 ||
+      room.members.some((m) => !m.s)
+    )
+      return;
+    if (room.game && !room.game.done) return;
+    room.game = room.game
+      ? next(room.game)
+      : deal(
+          room.members.map((m) => ({ name: m.name, chips: INITIAL_CHIPS })),
+          0,
+        );
+    update(room);
+  });
+  s.on("move", (m) => {
+    const g = room?.game;
+    if (
+      room &&
+      g &&
+      room.members[g.turn]?.s === s &&
+      room.members.every((m) => m.s) &&
+      act(g, m)
+    )
+      update(room);
+  });
+  s.on("leave", () => {
+    if (room) close(room);
+    room = undefined;
+  });
+  s.on("disconnect", () => {
+    if (!room || !rooms.has(room.code)) return;
+    const r = room,
+      m = r.members.find((m) => m.s === s);
+    if (!m) return;
+    m.s = undefined;
+    update(r);
+    clearTimeout(r.timer);
+    r.timer = setTimeout(() => close(r), 60000);
+  });
 });
-
-const roomManager = new RoomManager(io);
-
-io.on('connection', (socket) => {
-    console.log('Client connected:', socket.id);
-
-    socket.on('createRoom', ({ userName }) => {
-        // Use socket.id as temporary user ID or require client to send a UUID.
-        // For simplicity, we use socket.id, but this breaks reconnects basically.
-        // Better: Client sends a UUID.
-        const userId = socket.handshake.auth.userId || socket.id;
-        roomManager.createRoom(userId, userName, socket);
-    });
-
-    socket.on('joinRoom', ({ roomId, userName }) => {
-        const userId = socket.handshake.auth.userId || socket.id;
-        roomManager.joinRoom(roomId, userId, userName, socket);
-    });
-
-    socket.on('startGame', ({ roomId }) => {
-        const userId = socket.handshake.auth.userId || socket.id;
-        roomManager.startGame(roomId, userId);
-    });
-
-    socket.on('action', ({ roomId, action }) => {
-        const userId = socket.handshake.auth.userId || socket.id;
-        roomManager.handleAction(roomId, userId, action);
-    });
-
-    socket.on('nextHand', ({ roomId }) => {
-        const userId = socket.handshake.auth.userId || socket.id;
-        roomManager.startNextHand(roomId, userId);
-    });
-
-    socket.on('disconnect', () => {
-        console.log('Client disconnected:', socket.id);
-        roomManager.handleDisconnect(socket);
-    });
-});
-
-// Single Page Application routing: serve index.html for all other routes
-app.get('*', (req, res) => {
-    res.sendFile(path.join(process.cwd(), 'dist/index.html'));
-});
-
-const PORT = process.env.PORT || 3001;
-server.listen(Number(PORT), '0.0.0.0', () => {
-    console.log(`Server running on port ${PORT} (0.0.0.0)`);
-});
+http.listen(Number(process.env.PORT || 3001), process.env.HOST || "127.0.0.1");
