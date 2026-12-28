@@ -119,3 +119,45 @@ test("raise totals, skipped calls and net payout", () => {
   assert.equal(p.won, 40);
   assert.equal(p.won + p.returned - p.total, 20);
 });
+import { explain } from "../services/showdown";
+test("two pair comparison ignores folded jacks and explains a tie", () => {
+  const g = deal(players(2000, 2000, 2000, 2000, 2000), 2);
+  const parse = (s: string) =>
+    s
+      .split(" ")
+      .map((pair) => ({
+        rank: pair.slice(0, -1) as Rank,
+        suit: (
+          { h: "hearts", d: "diamonds", s: "spades", c: "clubs" } as const
+        )[pair.at(-1) as "h" | "s" | "d" | "c"],
+      }));
+  const hands = ["8s 6d", "Js 2d", "Jc 10s", "3h Jd", "4s 3c"];
+  g.players.forEach((p, i) => {
+    p.name = ["我", "Milo", "Leo", "Luna", "Ace"][i];
+    p.cards = parse(hands[i]);
+  });
+  g.deck = parse("Qc Ad Ac 9d Qd");
+  act(g, 60);
+  act(g, "call");
+  act(g, "fold");
+  act(g, "fold");
+  while (!g.done) act(g, "call");
+  const r = explain(g, 0);
+  assert.equal(g.players[1].won, 190);
+  assert.match(r.brief, /踢脚牌.*Milo 的 J > 你和 Ace 的 9/);
+  assert.match(r.folds, /Leo、Luna 已弃牌/);
+  g.players[1].cards = parse("7s 2d");
+  assert.match(explain(g, 0).brief, /平分/);
+});
+test("explain main pot and side pot separately", () => {
+  const g = deal(players(40, 100, 100), 0);
+  g.players.forEach((p, i) => (p.cards = cards(["AA", "KK", "QQ"][i])));
+  g.deck = cards("24579");
+  act(g, 40);
+  act(g, 100);
+  act(g, "call");
+  const r = explain(g, 0);
+  assert.equal(r.lines.length, 2);
+  assert.match(r.lines[0], /主池.*A > .* K/);
+  assert.match(r.lines[1], /边池.*K > .* Q/);
+});

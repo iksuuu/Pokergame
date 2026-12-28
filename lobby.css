@@ -260,3 +260,45 @@ body:not([data-page="home"]) #lobby {
     font-size: 13px;
   }
 }
+#publicPlay {
+  margin-top: 22px;
+}
+#publicPlay > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#publicPlay input {
+  flex: 1;
+  min-width: 140px;
+  background: #051e21;
+  color: #bce9da;
+  font: 13px monospace;
+}
+#publicPlay small {
+  display: block;
+  color: #b6d8cf;
+  line-height: 1.55;
+  margin-top: 8px;
+  font-size: 13px;
+}
+#publicStart {
+  background: #123d3a;
+  color: #ffdfa1;
+  border-color: #eacd886b;
+}
+#publicPlay:not([hidden]) + #testPanel {
+  margin-top: 6px;
+}
+@media (max-width: 630px) {
+  #publicPlay input {
+    order: -1;
+    flex-basis: 100%;
+  }
+  #publicPlay button {
+    font-size: 14px;
+    padding: 0 12px;
+  }
+}

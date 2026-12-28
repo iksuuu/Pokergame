@@ -1,3 +1,4 @@
+import { explain } from "./services/showdown";
 import { card, avatar } from "./art";
 import { evaluateHand } from "./services/pokerLogic";
 import type { Game, Player } from "./types";
@@ -54,6 +55,12 @@ export function celebrate(g: Game, id: number, layout: number[][]) {
     block.querySelector("strong")!.textContent =
       i === id ? "你赢了！" : p.name + " 获胜";
     block.querySelector("span")!.textContent = handLabel(g, p);
+    if (winners.length === 1) {
+      const why = document.createElement("div");
+      why.className = "why";
+      why.textContent = explain(g, id).brief;
+      block.append(why);
+    }
     group.append(block);
   }
   overlay.dataset.size =

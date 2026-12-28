@@ -9,3 +9,4 @@ Dockerfile
 .dockerignore
 server/node_modules
 server/npm-debug.log
+.tools.local

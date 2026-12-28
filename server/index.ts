@@ -5,7 +5,14 @@ import { Server, Socket } from "socket.io";
 import { act, deal, next, view } from "../services/gameEngine";
 import { INITIAL_CHIPS } from "../constants";
 import type { Game } from "../types";
+import { tunnelControl } from "./tunnel";
+const host = process.env.HOST || "127.0.0.1";
+const port = Number(process.env.PORT || 3001);
 const app = express();
+app.use((_, res, next) => {
+  res.set("X-Frame-Options", "DENY");
+  next();
+});
 app.get("/health", (_, res) => res.send("OK"));
 app.use(express.static("dist"));
 const http = createServer(app),
@@ -37,12 +44,13 @@ function close(r: Room) {
   rooms.delete(r.code);
   r.members.forEach((m) => m.s?.emit("closed", "有玩家离开，房间已关闭"));
 }
-io.on("connection", (s) => {
+function connected(s: Socket) {
   let room: Room | undefined;
   s.on("enter", (data) => {
     if (room || typeof data?.name !== "string") return;
     const name = data.name.trim().slice(0, 12) || "玩家";
-    let code = String(data.code || "");
+    if (data.code != null && typeof data.code !== "string") return;
+    let code = data.code || "";
     if (!code) {
       do {
         code = String(randomInt(100000, 1000000));
@@ -107,5 +115,21 @@ io.on("connection", (s) => {
     clearTimeout(r.timer);
     r.timer = setTimeout(() => close(r), 60000);
   });
-});
-http.listen(Number(process.env.PORT || 3001), process.env.HOST || "127.0.0.1");
+}
+io.on("connection", connected);
+if (host === "127.0.0.1") {
+  const guest = express(),
+    probe = randomUUID();
+  guest.get("/health", (_, res) =>
+    res.set("X-River-Instance", probe).send("OK"),
+  );
+  guest.use(express.static("dist"));
+  const external = createServer(guest);
+  new Server(external).on("connection", connected);
+  external.listen(0, host, () => {
+    const address = external.address();
+    if (address && typeof address !== "string")
+      tunnelControl(app, port, address.port, probe);
+    http.listen(port, host);
+  });
+} else http.listen(port, host);

@@ -1,3 +1,4 @@
+import { explain } from "./services/showdown";
 import type { Game, Player } from "./types";
 import { stage } from "./services/gameEngine";
 import { evaluateHand } from "./services/pokerLogic";
@@ -35,8 +36,9 @@ export function feedback(g: Game, id: number) {
     .join("");
   const payout = winners.reduce((sum, i) => sum + g.players[i].won, 0);
   const winner = winners.map((i) => name(i)).join("、");
+  const reason = explain(g, id);
   const ribbon = g.done
-    ? `<button id="outcome"><strong>${crown}<b>${winner}</b> 赢得底池 ${num(payout)}</strong><small>${winners.length === 1 ? handLabel(g, g.players[winners[0]]) : "多人分池"}　·　查看结算 ›</small></button>`
+    ? `<button id="outcome"><strong>${crown}<b>${winner}</b> 赢得底池 ${num(payout)}</strong><small>${winners.length === 1 ? handLabel(g, g.players[winners[0]]) : "多人分池"}　·　查看结算 ›</small><span class="why">${safe(reason.brief)}</span></button>`
     : lead
       ? `<div class="leader" role="status">${avatar(lead.seat)}<b>${name(lead.seat)}</b> ${lead.text}</div>`
       : '<div class="stamp">♠　RIVER CLUB　♠</div>';
@@ -76,7 +78,14 @@ export function feedback(g: Game, id: number) {
     feed,
     ribbon,
     label,
-    details,
+    details: g.done
+      ? '<div class="explain"><b>获胜原因</b>' +
+        reason.lines.map((line) => "<p>" + safe(line) + "</p>").join("") +
+        "<small>" +
+        safe(reason.folds) +
+        "</small></div>" +
+        details
+      : details,
     lead,
     last,
     summary: "本局" + change(g.players[id]),

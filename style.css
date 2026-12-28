@@ -1201,3 +1201,70 @@ details {
     padding: 0 5px;
   }
 }
+#outcome {
+  padding: 0.32em 0.9em;
+  gap: 0.12em;
+  top: 32%;
+}
+#outcome .why {
+  font-size: 0.68em;
+  font-weight: 750;
+  background: #372514;
+  color: #fff4cd;
+  border-radius: 8px;
+  padding: 0.24em 0.85em;
+  line-height: 1.28;
+}
+.champion .why {
+  color: #fff3bd;
+  background: #18231ef0;
+  font-size: 0.86em;
+  border: 1px solid #ffdc7f8c;
+  border-radius: 14px;
+  padding: 0.32em 0.8em;
+  max-width: 90vw;
+}
+.explain {
+  padding: 14px 16px;
+  border: 1px solid #ffdc7f55;
+  background: #302a22;
+  color: #ffe1a3;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.explain p {
+  margin: 5px 0;
+  color: #ffefcf;
+  font-weight: 600;
+}
+.explain small {
+  color: #d2c9b9;
+}
+@container (width<680px) {
+  #outcome {
+    top: 40%;
+    max-width: 94%;
+    font-size: min(4.9cqw, 3.3cqh);
+  }
+  #outcome .why {
+    font-size: 0.72em;
+  }
+  .champion .why {
+    font-size: 0.74em;
+  }
+}
+@container (width<680px) {
+  #outcome {
+    top: 41%;
+    width: 82%;
+    font-size: min(4.3cqw, 2.85cqh);
+    padding: 0.26em 0.4em;
+  }
+  #outcome .why {
+    font-size: 0.8em;
+    padding: 0.2em 0.5em;
+  }
+  #overlay:has(#outcome) .board {
+    top: 57%;
+  }
+}

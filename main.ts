@@ -1,3 +1,4 @@
+import { shareControl } from "./share";
 import gameView from "./game-view.html?raw";
 import lobby from "./lobby.html?raw";
 import { mountPanel } from "./panel";
@@ -13,6 +14,7 @@ import { INITIAL_CHIPS } from "./constants";
 import type { Game, Move } from "./types";
 document.body.insertAdjacentHTML("afterbegin", gameView + lobby);
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const inviteLink = shareControl(local);
 let screen: "home" | "game" | "panel" = "home";
 const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
 const dialog = $("dialog") as HTMLDialogElement;
@@ -127,7 +129,7 @@ function render() {
   clearTimeout(botTimer);
   $(".mode").textContent = code
     ? "房间 " + code
-    : location.search === "?demo=ace"
+    : ["?demo=ace", "?demo=kicker"].includes(location.search)
       ? "结算演示"
       : "单人练习";
   $("#friends").innerHTML = icons.users + (code ? " 房间" : " 好友房");
@@ -135,6 +137,8 @@ function render() {
     mine = g.turn === id,
     mobile = $("#table").clientWidth < 680;
   const layout = seats(g.players.length, mobile);
+  if (mobile && g.done)
+    for (const seat of layout) if (seat[1] === 32) seat[1] = 27;
   draw ??= table($("#table"));
   draw(g, id);
   const fresh = g.hand !== lastHand;
@@ -304,7 +308,7 @@ function render() {
     };
   if (g.done)
     $("#next").onclick = () => {
-      if (location.search === "?demo=ace") {
+      if (["?demo=ace", "?demo=kicker"].includes(location.search)) {
         history.replaceState(null, "", location.pathname);
         practice();
         return;
@@ -464,15 +468,7 @@ function friends() {
             : "") +
         '<button class="wide" id="leave">离开房间</button>',
     );
-    $("#copy").onclick = async () => {
-      const url = location.origin + location.pathname + "?room=" + code;
-      try {
-        await navigator.clipboard.writeText(url);
-        $("#copy").textContent = "链接已复制";
-      } catch {
-        prompt("复制链接", url);
-      }
-    };
+    $("#copy").onclick = () => inviteLink(code, $("#copy"));
     if (waiting && !id) $("#start").onclick = () => socket?.emit("start");
     $("#leave").onclick = requestHome;
     return;
@@ -574,7 +570,7 @@ if (location.pathname === "/panel.html" && local) {
   panel();
   history.replaceState(null, "", "/panel.html");
 }
-if (["ace", "raise"].includes(route.get("demo") || "")) practice();
+if (["ace", "raise", "kicker"].includes(route.get("demo") || "")) practice();
 if (location.search === "?demo=raise") {
   g = deal(
     g.players.map((p) => ({ name: p.name, chips: INITIAL_CHIPS })),
@@ -589,25 +585,34 @@ if (location.search === "?demo=raise") {
     }),
   );
 }
-if (location.search === "?demo=ace") {
+if (["?demo=ace", "?demo=kicker"].includes(location.search)) {
   // Standalone example using the supplied showdown. The next deal starts a fresh practice session.
+  const kicker = location.search === "?demo=kicker";
   const cards = (s: string) =>
     s.split(" ").map((pair) => ({
-      rank: pair[0] as import("./types").Rank,
+      rank: pair.slice(0, -1) as import("./types").Rank,
       suit: ({ h: "hearts", s: "spades", c: "clubs", d: "diamonds" } as const)[
-        pair[1] as "h" | "s" | "c" | "d"
+        pair.at(-1) as "h" | "s" | "c" | "d"
       ],
     }));
   g = deal(
     g.players.map(({ name }, i) => ({
       name,
-      chips: [1900, 2000, 2000, 1990, 2110][i],
+      chips: kicker ? 2000 : [1900, 2000, 2000, 1990, 2110][i],
     })),
-    4,
+    kicker ? 2 : 4,
   );
-  const hands = ["4d 2s", "9d Jh", "4h Jd", "Ks Qh", "Ad 5s"];
+  const hands = kicker
+    ? ["8s 6d", "Js 2d", "Jc 10s", "3h Jd", "4s 3c"]
+    : ["4d 2s", "9d Jh", "4h Jd", "Ks Qh", "Ad 5s"];
   g.players.forEach((p, i) => (p.cards = cards(hands[i])));
-  g.deck = cards("8c Ah 7s 6c 2h");
+  g.deck = cards(kicker ? "Qc Ad Ac 9d Qd" : "8c Ah 7s 6c 2h");
+  if (kicker) {
+    act(g, 60);
+    act(g, "call");
+    act(g, "fold");
+    act(g, "fold");
+  }
   while (!g.done) act(g, g.turn === 3 ? "fold" : "call");
   render();
   $(".mode").textContent = "结算演示";
